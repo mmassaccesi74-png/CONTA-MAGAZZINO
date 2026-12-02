@@ -395,15 +395,35 @@ def indirizzo_chat(numero, testo, modo="desktop"):
     return f"whatsapp://send?phone={numero}&text={t}"
 
 
+def whatsapp_desktop_installato():
+    """True se in Windows c'e' un'app registrata per i collegamenti "whatsapp:" (WhatsApp per Windows).
+    Senza, Windows mostrerebbe "Serve una nuova app per aprire questo collegamento"."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        funz = ctypes.windll.shlwapi.AssocQueryStringW
+        funz.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR,
+                         wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+        ASSOCF_IS_PROTOCOL = 0x00001000
+        for cosa in (4, 2, 3):          # nome dell'app, programma, comando
+            dim = wintypes.DWORD(1024)
+            buf = ctypes.create_unicode_buffer(1024)
+            if funz(ASSOCF_IS_PROTOCOL, cosa, "whatsapp", "open", buf, ctypes.byref(dim)) == 0 and buf.value.strip():
+                return True
+        return False
+    except Exception:
+        return False
+
+
 def apri_chat(numero, testo, modo="desktop"):
     """Apre la chat. Ritorna il modo usato davvero ('desktop' o 'web')."""
-    if modo == "desktop":
+    if modo == "desktop" and whatsapp_desktop_installato():
         try:
             os.startfile(indirizzo_chat(numero, testo, "desktop"))      # app WhatsApp per Windows
             return "desktop"
         except (OSError, AttributeError):
-            pass                                                         # app non installata: si usa il browser
-    webbrowser.open(indirizzo_chat(numero, testo, "web"))
+            pass
+    webbrowser.open(indirizzo_chat(numero, testo, "web"))               # app non installata: WhatsApp Web
     return "web"
 
 
@@ -905,13 +925,17 @@ def main(collega_sap=None):
             chiave, num, nome_tipo = f"pronto:{ogg['docentry']}", ogg["numero"], "pronto" if ogg["stato"] != "parziale" else "parziale"
         scrivi_registro(nome_tipo, chiave, num, ogg["cliente"], "+" + numero, pdf)
         st["registro"] = leggi_registro()
+        dove = "in WhatsApp" if modo == "desktop" else "in WhatsApp Web (nel browser)"
+        if modo == "web" and st["imp"]["modo"] == "desktop":
+            dove += ", perché WhatsApp per Windows non è installato su questo PC"
         if not pdf:
-            v_stato.set("Chat aperta in WhatsApp con il testo gia' scritto: controlla e premi Invio.")
+            v_stato.set(f"Chat aperta {dove} con il testo già scritto: controlla e premi Invio.")
         elif modo == "desktop" and copiato:
-            v_stato.set("Chat aperta: 1) premi Invio per il testo  2) premi Ctrl+V per allegare il PDF  3) premi Invio.")
+            v_stato.set(f"Chat aperta {dove}: 1) premi Invio per il testo  2) premi Ctrl+V per allegare il PDF  3) premi Invio.")
         else:
             mostra_in_cartella(pdf)
-            v_stato.set("Chat aperta nel browser: premi Invio per il testo, poi trascina nella chat il PDF dalla cartella che si e' aperta.")
+            v_stato.set(f"Chat aperta {dove}: 1) premi Invio per il testo  2) premi Ctrl+V per allegare il PDF, "
+                        "oppure trascinalo nella chat dalla cartella che si è aperta  3) premi Invio.")
         # aggiorna la colonna "Aperto in WhatsApp" senza perdere la selezione
         tv = {"doc": tv_doc, "sol": tv_sol, "pr": tv_pr}[tipo]
         sel = tv.selection()
