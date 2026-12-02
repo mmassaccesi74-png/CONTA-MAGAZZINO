@@ -43,6 +43,8 @@ DOCUMENTI = {
     "fattura": ("OINV", "INV1", "Fattura cliente", ("fattura", "invoice", "fatt")),
 }
 CARTELLA_PDF_PREDEFINITA = os.path.join(EXPORT_DIR, "pdf")
+DIR_CONVERTITI = os.path.join(EXPORT_DIR, "pdf_convertiti")     # PDF creati dai documenti Word
+ESTENSIONI = (".pdf", ".docx", ".doc")
 MAX_FILE_INDICE = 30000
 
 MODELLI = {
@@ -312,7 +314,7 @@ class IndicePdf:
             return
         for radice, cartelle, nomi in os.walk(cartella):
             for n in nomi:
-                if n.lower().endswith(".pdf"):
+                if n.lower().endswith(ESTENSIONI) and not n.startswith("~$"):     # ~$ = file temporanei di Word
                     p = os.path.join(radice, n)
                     try:
                         mt = os.path.getmtime(p)
@@ -346,7 +348,7 @@ class IndicePdf:
             anno = getattr(doc.get("data"), "year", None)
             if anno and str(anno) in numeri:
                 punti += 1
-            chiave = (punti, mt)
+            chiave = (punti, p.lower().endswith(".pdf"), mt)      # a parita', meglio il PDF del Word
             if migliore is None or chiave > migliore[0]:
                 migliore = (chiave, p)
         if migliore and migliore[0][0] >= -1:
@@ -441,6 +443,56 @@ def copia_file_negli_appunti(percorso):
         win32clipboard.SetClipboardData(effetto, struct.pack("I", 1))   # 1 = copia
     finally:
         win32clipboard.CloseClipboard()
+
+
+def _trova_libreoffice():
+    for base in (os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")):
+        p = os.path.join(base, "LibreOffice", "program", "soffice.exe")
+        if os.path.isfile(p):
+            return p
+    return None
+
+
+def in_pdf(percorso):
+    """Il PDF da allegare: il file stesso se e' un PDF, altrimenti il documento Word convertito in PDF
+    (in export/pdf_convertiti, rifatto solo se il Word e' stato modificato). Usa Word, oppure LibreOffice."""
+    if percorso.lower().endswith(".pdf"):
+        return percorso
+    os.makedirs(DIR_CONVERTITI, exist_ok=True)
+    dest = os.path.join(DIR_CONVERTITI, os.path.splitext(os.path.basename(percorso))[0] + ".pdf")
+    if os.path.isfile(dest) and os.path.getmtime(dest) >= os.path.getmtime(percorso):
+        return dest
+    errori = []
+    try:
+        import pythoncom
+        import win32com.client
+        pythoncom.CoInitialize()
+        word = win32com.client.DispatchEx("Word.Application")     # un Word a parte: non tocca quello eventualmente aperto
+        try:
+            word.Visible = False
+            word.DisplayAlerts = 0
+            doc = word.Documents.Open(os.path.abspath(percorso), ConfirmConversions=False, ReadOnly=True, AddToRecentFiles=False)
+            try:
+                doc.ExportAsFixedFormat(os.path.abspath(dest), 17)    # 17 = PDF
+            finally:
+                doc.Close(False)
+        finally:
+            word.Quit()
+    except Exception as e:
+        errori.append(f"Word: {e}")
+    if not os.path.isfile(dest) or os.path.getmtime(dest) < os.path.getmtime(percorso):
+        soffice = _trova_libreoffice()
+        if soffice:
+            try:
+                subprocess.run([soffice, "--headless", "--convert-to", "pdf", "--outdir", DIR_CONVERTITI, os.path.abspath(percorso)],
+                               timeout=180, capture_output=True)
+            except Exception as e:
+                errori.append(f"LibreOffice: {e}")
+    if os.path.isfile(dest) and os.path.getmtime(dest) >= os.path.getmtime(percorso):
+        return dest
+    raise ErroreSAP("Non riesco a trasformare il documento Word in PDF:\n" + os.path.basename(percorso) +
+                    "\n\nServe Microsoft Word (o LibreOffice) installato su questo PC. In alternativa esporta il documento da SAP in PDF."
+                    + ("\n\nDettagli: " + "; ".join(errori) if errori else ""))
 
 
 def mostra_in_cartella(percorso):
@@ -565,7 +617,7 @@ def main(collega_sap=None):
     ttk.Label(t_doc, textvariable=v_info_doc, foreground="#555", wraplength=1050, justify="left").pack(fill="x", pady=(6, 4))
     cor, tv_doc = tabella(t_doc, [("numero", "Numero", 80, "e"), ("data", "Data", 90, "center"), ("cliente", "Cliente", 300, "w"),
                                   ("totale", "Totale", 110, "e"), ("rif", "Rif. cliente", 130, "w"), ("telefono", "Cellulare", 130, "w"),
-                                  ("pdf", "PDF", 60, "center"), ("inviato", "Aperto in WhatsApp", 140, "center")])
+                                  ("pdf", "File", 60, "center"), ("inviato", "Aperto in WhatsApp", 140, "center")])
     cor.pack(fill="both", expand=True)
 
     def tipo_scelto():
@@ -587,14 +639,14 @@ def main(collega_sap=None):
             quando = st["registro"].get(f"{d['tipo']}:{d['docentry']}", "")
             tv_doc.insert("", "end", iid=str(i), tags=("inviato",) if quando else (),
                           values=(d["numero"], gg(d["data"]), d["cliente"], euro(d["totale"], d["valuta"]), d["rif"],
-                                  d["telefoni"][0] if d["telefoni"] else "-", "si" if d["pdf"] else "no", quando))
+                                  d["telefoni"][0] if d["telefoni"] else "-", ("PDF" if d["pdf"].lower().endswith(".pdf") else "Word") if d["pdf"] else "no", quando))
         con_pdf = sum(1 for d in st["docs"] if d["pdf"])
         nota = ""
         if not os.path.isdir(st["imp"]["cartella_pdf"]):
             nota = "  ·  Cartella dei PDF non trovata: impostala nella scheda Impostazioni."
         elif st["indice"].troppi:
             nota = f"  ·  Nella cartella ci sono piu' di {MAX_FILE_INDICE} PDF: ne ho letti solo una parte."
-        v_info_doc.set(f"{len(st['docs'])} documenti, {con_pdf} con il PDF trovato." + nota +
+        v_info_doc.set(f"{len(st['docs'])} documenti, {con_pdf} con il file trovato (PDF o Word)." + nota +
                        ("" if len(st["docs"]) < 400 else "  ·  Mostrati i primi 400: restringi la ricerca."))
 
     b_cerca.config(command=fai(cerca_doc))
@@ -794,8 +846,8 @@ def main(collega_sap=None):
     l_tel_info.pack(side="left")
     v_pdf = tk.StringVar(value="")
     ttk.Label(riga2, textvariable=v_pdf).pack(side="left", padx=(16, 6))
-    b_pdf_apri = ttk.Button(riga2, text="Apri PDF")
-    b_pdf_scegli = ttk.Button(riga2, text="Scegli PDF…")
+    b_pdf_apri = ttk.Button(riga2, text="Apri file")
+    b_pdf_scegli = ttk.Button(riga2, text="Scegli file…")
     b_pdf_togli = ttk.Button(riga2, text="Senza PDF")
     for b in (b_pdf_apri, b_pdf_scegli, b_pdf_togli):
         b.pack(side="left", padx=2)
@@ -817,7 +869,12 @@ def main(collega_sap=None):
         else:
             for b in (b_pdf_apri, b_pdf_scegli, b_pdf_togli):
                 b.pack(side="left", padx=2)
-            v_pdf.set(f"PDF: {os.path.basename(st['pdf'])}" if st["pdf"] else "PDF: non trovato (solo testo)")
+            if not st["pdf"]:
+                v_pdf.set("Allegato: non trovato (solo testo)")
+            elif st["pdf"].lower().endswith(".pdf"):
+                v_pdf.set(f"PDF: {os.path.basename(st['pdf'])}")
+            else:
+                v_pdf.set(f"Word: {os.path.basename(st['pdf'])} (diventa PDF all'invio)")
             b_pdf_apri.config(state="normal" if st["pdf"] else "disabled")
             b_pdf_togli.config(state="normal" if st["pdf"] else "disabled")
         b_invia.config(text="Apri in WhatsApp con il PDF" if st["pdf"] else "Apri in WhatsApp")
@@ -879,7 +936,8 @@ def main(collega_sap=None):
     def scegli_pdf():
         if not st["sel"] or st["sel"][0] != "doc":
             return
-        p = filedialog.askopenfilename(title="PDF del documento", filetypes=[("PDF", "*.pdf"), ("Tutti i file", "*.*")],
+        p = filedialog.askopenfilename(title="PDF o Word del documento",
+                                       filetypes=[("PDF o Word", "*.pdf *.docx *.doc"), ("Tutti i file", "*.*")],
                                        initialdir=st["imp"]["cartella_pdf"] if os.path.isdir(st["imp"]["cartella_pdf"]) else SCRIPT_DIR)
         if p:
             st["pdf"] = os.path.normpath(p)
@@ -907,7 +965,11 @@ def main(collega_sap=None):
             raise ErroreSAP("Il messaggio e' troppo lungo per aprirlo in WhatsApp: accorcialo (per esempio togli qualche riga dall'elenco).")
         pdf = st["pdf"]
         if pdf and not os.path.isfile(pdf):
-            raise ErroreSAP(f"Il PDF non c'e' piu':\n{pdf}")
+            raise ErroreSAP(f"Il file non c'è più:\n{pdf}")
+        if pdf:
+            v_stato.set("Preparo il PDF…")
+            fin.update_idletasks()
+            pdf = in_pdf(pdf)          # un documento Word diventa PDF (con Word o LibreOffice)
         tipo, ogg = st["sel"]
         copiato = False
         if pdf:
