@@ -211,10 +211,13 @@ def aggiorna_anagrafiche(cfg, s, inventario, acquisti, trasferimenti):
                 tutto_ok = False
                 log.info(f"Anagrafica Inventario non aggiornata: {_testo(e)}")
     finally:
-        try:
-            conn.close()
-        except Exception:
-            pass
+        for c in (conn, getattr(conn, "conn", None), getattr(conn, "_conn", None)):   # chiude il collegamento a SAP
+            if c is not None and hasattr(c, "close"):
+                try:
+                    c.close()
+                except Exception:
+                    pass
+                break
     log.info(f"Anagrafiche: fatto in {time.monotonic() - inizio:.0f} secondi.")
     return tutto_ok
 

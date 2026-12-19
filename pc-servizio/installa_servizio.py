@@ -125,6 +125,17 @@ def porte_attive():
     return out
 
 
+def _chiudi(conn):
+    """La connessione di sap_clabel non sempre ha close(): in quel caso si chiude quella che c'e' dentro, se c'e'."""
+    for c in (conn, getattr(conn, "conn", None), getattr(conn, "_conn", None)):
+        if c is not None and hasattr(c, "close"):
+            try:
+                c.close()
+            except Exception:
+                pass
+            return
+
+
 def prova_programmi():
     """Prima di installare: i programmi si caricano e SAP risponde?"""
     sys.path.insert(0, CARTELLA)
@@ -133,7 +144,7 @@ def prova_programmi():
         import sap_clabel as s
         cfg = s.carica_config()
         conn = s.connetti(cfg)
-        conn.close()
+        _chiudi(conn)
         print("  Collegamento a SAP: OK")
     except (Exception, SystemExit) as e:
         print(f"  Collegamento a SAP NON riuscito: {e if not isinstance(e, SystemExit) else e.code}")
