@@ -627,6 +627,13 @@ def avvia_ricezione(cartella, codice, avvisa, porta=PORTA, extra=None):
             self._rispondi(200, {"ok": True, "righe": n})
 
     class Server(ThreadingHTTPServer):
+        allow_reuse_address = False     # su Windows permetterebbe a due programmi di ascoltare sulla stessa porta
+
+        def server_bind(self):
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):     # solo Windows: la porta e' di un programma solo
+                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            super().server_bind()
+
         def handle_error(self, request, client_address):
             pass   # collegamenti interrotti dal telefono: niente errori a video
 
@@ -634,3 +641,37 @@ def avvia_ricezione(cartella, codice, avvisa, porta=PORTA, extra=None):
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
+
+
+def servizio_in_ascolto(codice, porta=PORTA):
+    """True se sulla porta risponde gia' qualcuno: di solito il Servizio Magazzino SAP, che riceve al posto del programma Etichette SAP."""
+    import urllib.error
+    import urllib.request
+    try:
+        urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{porta}/ping", headers={"X-Codice": codice}), timeout=3)
+        return True
+    except urllib.error.HTTPError:
+        return True
+    except Exception:
+        return False
+
+
+def osserva_ricevuti(cartella, avvisa, ogni=2.0):
+    """Quando riceve il servizio: chiama avvisa(percorso) per i conteggi nuovi (o inviati di nuovo) che compaiono nella cartella dei ricevuti."""
+    dest = os.path.join(cartella, CARTELLA_RICEVUTI)
+
+    def nomi():
+        try:
+            return {(n, os.path.getmtime(os.path.join(dest, n))) for n in os.listdir(dest) if n.lower().endswith(".json")}
+        except OSError:
+            return set()
+
+    def giro():
+        visti = nomi()
+        while True:
+            time.sleep(ogni)
+            ora = nomi()
+            for n, _ in sorted(ora - visti):
+                avvisa(os.path.join(dest, n))
+            visti = ora
+    threading.Thread(target=giro, daemon=True).start()

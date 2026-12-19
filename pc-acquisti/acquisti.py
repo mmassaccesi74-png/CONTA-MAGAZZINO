@@ -666,6 +666,13 @@ def avvia_ricezione(coda, codice, porta=PORTA, file_anagrafica=None):
             self._rispondi(200, {"ok": True, "righe": len(dati.get("righe", []))})
 
     class Server(ThreadingHTTPServer):
+        allow_reuse_address = False     # su Windows permetterebbe a due programmi di ascoltare sulla stessa porta
+
+        def server_bind(self):
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):     # solo Windows: la porta e' di un programma solo
+                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            super().server_bind()
+
         def handle_error(self, request, client_address):
             pass   # collegamenti interrotti dal telefono: niente righe di errore nella finestra nera
 
@@ -673,6 +680,38 @@ def avvia_ricezione(coda, codice, porta=PORTA, file_anagrafica=None):
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
+
+
+def servizio_in_ascolto(codice, porta=PORTA):
+    """True se sulla porta risponde gia' qualcuno: di solito il Servizio Magazzino SAP, che riceve al posto della finestra."""
+    import urllib.error
+    import urllib.request
+    try:
+        urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{porta}/ping", headers={"X-Codice": codice}), timeout=3)
+        return True
+    except urllib.error.HTTPError:
+        return True
+    except Exception:
+        return False
+
+
+def osserva_ricevuti(coda, ogni=2.0):
+    """Quando riceve il servizio: mette in coda i documenti nuovi (o inviati di nuovo) che compaiono nella cartella dei ricevuti."""
+    def nomi():
+        try:
+            return {(n, os.path.getmtime(os.path.join(DIR_RICEVUTI, n))) for n in os.listdir(DIR_RICEVUTI) if n.lower().endswith(".json")}
+        except OSError:
+            return set()
+
+    def giro():
+        visti = nomi()
+        while True:
+            time.sleep(ogni)
+            ora = nomi()
+            for n, _ in sorted(ora - visti):
+                coda.put(os.path.join(DIR_RICEVUTI, n))
+            visti = ora
+    threading.Thread(target=giro, daemon=True).start()
 
 
 # --------------------------------------------------------------------------
@@ -887,13 +926,17 @@ def main():
     b_crea.pack(side="right")
 
     coda = queue.Queue()
+    codice = codice_accesso()
     try:
-        codice = codice_accesso()
         avvia_ricezione(coda, codice)
         rete.set(f"Per i telefoni:  indirizzo {indirizzo_locale()}:{PORTA}   codice {codice}")
     except OSError as e:
-        rete.set("Ricezione dai telefoni non attiva")
-        info.set(f"Non riesco ad aprire la porta {PORTA} per ricevere dai telefoni ({e}). Forse il programma e' gia' aperto in un'altra finestra. "
+        if servizio_in_ascolto(codice):
+            osserva_ricevuti(coda)      # riceve il Servizio Magazzino SAP: la finestra guarda la cartella dei ricevuti
+            rete.set(f"Per i telefoni:  indirizzo {indirizzo_locale()}:{PORTA}   codice {codice}   (riceve il servizio)")
+        else:
+            rete.set("Ricezione dai telefoni non attiva")
+            info.set(f"Non riesco ad aprire la porta {PORTA} per ricevere dai telefoni ({e}). Forse il programma e' gia' aperto in un'altra finestra. "
                  "I file si possono comunque aprire a mano.")
     aggiorna_ricevuti()
     fin.after(1000, controlla_coda)
