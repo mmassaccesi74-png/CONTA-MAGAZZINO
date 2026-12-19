@@ -8,3 +8,6 @@ __pycache__/
 pc-acquisti/export/
 app-etichette/build.log
 app-etichette/*.apk
+app-trasferimenti/build.log
+app-trasferimenti/*.apk
+pc-trasferimenti/export/

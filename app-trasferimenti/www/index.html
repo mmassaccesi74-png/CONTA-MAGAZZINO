@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Trasferimenti Magazzino</title>
+<style>
+/* Stessa impostazione di Conta Magazzino e Acquisti Magazzino (una colonna, schede in basso, codici in monospazio),
+   con il verde petrolio: le tre app si distinguono a colpo d'occhio. */
+:root{
+  --bg:#f1f5f4; --surface:#ffffff; --ink:#18221f; --muted:#56655f; --line:#d3dcd9;
+  --accent:#0f766e; --accent-ink:#ffffff; --ok:#2b7a3d; --warn:#a15c00; --bad:#b3261e; --chip:#e4ebe9;
+  --f-ui:Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-code:"Roboto Mono","Droid Sans Mono",ui-monospace,monospace;
+  --r:10px;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#121816; --surface:#1a2320; --ink:#e6eeeb; --muted:#97a8a2; --line:#2f3b37;
+  --accent:#4fc2b6; --accent-ink:#06201d; --ok:#6cc985; --warn:#f0b04a; --bad:#ff8a80; --chip:#26322e; color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-ui);font-size:16px;line-height:1.4;
+  padding-top:env(safe-area-inset-top,0px);-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+.app{display:flex;flex-direction:column;min-height:100vh;max-width:720px;margin:0 auto}
+.wrap{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header.top{position:sticky;top:0;z-index:5;background:var(--surface);border-bottom:1px solid var(--line);padding-block:10px}
+.top-row{display:flex;gap:10px;align-items:center}
+.brand{font-weight:700;font-size:15px;margin-right:auto;white-space:nowrap}
+.sess{font-size:13px;color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dir{display:flex;align-items:center;gap:8px;margin-top:8px;font-family:var(--f-code);font-weight:700;font-size:15px}
+.dir .w{padding:4px 10px;border-radius:6px;background:var(--chip);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dir svg{flex:none;color:var(--accent)}
+label.f{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+select,textarea,input[type=text],input[type=number],input[type=search]{font:inherit;font-size:16px;color:var(--ink);background:var(--surface);
+  border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-width:0;width:100%}
+textarea{resize:vertical;min-height:64px}
+select:focus,textarea:focus,input:focus,button:focus-visible{outline:3px solid color-mix(in srgb,var(--accent) 45%,transparent);outline-offset:1px}
+main{flex:1;padding-block:14px 100px;display:flex;flex-direction:column;gap:14px}
+.tabp{display:flex;flex-direction:column;gap:12px}
+.banner{border-radius:var(--r);padding:10px 12px;font-size:14px;background:var(--chip);margin-bottom:8px}
+.banner.warn{background:color-mix(in srgb,var(--warn) 16%,var(--surface));border:1px solid color-mix(in srgb,var(--warn) 40%,transparent)}
+.scan input{font-size:18px;padding:14px 12px}
+button{font:inherit;font-weight:600;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:10px 14px;min-height:46px}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+button.big{min-height:58px;font-size:18px;width:100%}
+button:disabled{opacity:.45}
+.cam-btn{display:flex;align-items:center;justify-content:center;gap:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.grow{flex:1 1 auto;min-width:0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.g{display:grid;gap:10px}
+.mags{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:end}
+.mags button{min-height:46px;padding:0 12px}
+.code{font-family:var(--f-code);font-weight:600;font-size:18px;overflow-wrap:anywhere}
+.meta{display:flex;gap:6px;flex-wrap:wrap;font-size:13px;color:var(--muted);align-items:center}
+.tag{font-family:var(--f-code);font-size:12px;padding:2px 7px;border-radius:5px;background:var(--chip);color:var(--ink)}
+.tag.warn{background:color-mix(in srgb,var(--warn) 24%,var(--surface))}
+.giac{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.giac div{background:var(--chip);border-radius:8px;padding:8px 10px}
+.giac b{display:block;font-family:var(--f-code);font-size:22px}
+.giac .da{background:color-mix(in srgb,var(--accent) 14%,var(--surface))}
+.avviso{color:var(--warn);font-weight:600;font-size:14px}
+.qty{display:grid;grid-template-columns:60px 1fr 60px;gap:8px}
+.qty input{text-align:center;font-family:var(--f-code);font-size:26px;font-weight:600;padding:8px}
+.qty button{font-size:26px;padding:0}
+.list{display:flex;flex-direction:column}
+.item{display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:10px 0;border-bottom:1px solid var(--line);align-items:center}
+.item:last-child{border-bottom:0}
+.item .c{font-family:var(--f-code);font-weight:600;font-size:15px;min-width:0;overflow-wrap:anywhere}
+.item .d{grid-column:1;font-size:14px;color:var(--muted);min-width:0}
+.item .q{grid-row:1/3;grid-column:2;display:flex;align-items:center;gap:6px}
+.item .q input{width:78px;text-align:right;font-family:var(--f-code);padding:8px}
+.item .q button{min-height:42px;padding:6px 12px}
+.item.tap{cursor:pointer}
+h2{font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:4px 0 0}
+.empty{padding:22px 4px;color:var(--muted);text-align:center;font-size:15px}
+.small{font-size:13px;color:var(--muted)}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav.tabs .in{max-width:720px;margin:0 auto;display:grid;grid-template-columns:repeat(3,1fr)}
+nav.tabs button{border:0;border-radius:0;background:transparent;min-height:60px;font-size:14px;color:var(--muted);border-top:3px solid transparent;padding:6px 2px}
+nav.tabs button[aria-selected="true"]{color:var(--ink);border-top-color:var(--accent)}
+nav.tabs .n{display:inline-block;min-width:20px;padding:0 5px;border-radius:999px;background:var(--accent);color:var(--accent-ink);font-size:12px;margin-left:3px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(78px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);
+  padding:10px 16px;border-radius:999px;font-size:14px;font-weight:600;z-index:40;max-width:calc(100% - 32px);text-align:center}
+
+/* lettura con fotocamera: la fotocamera e' disegnata DIETRO la pagina, che diventa trasparente */
+body.barcode-scanner-active{background:transparent!important}
+body.barcode-scanner-active .app, body.barcode-scanner-active nav.tabs{display:none!important}
+#scanner{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;justify-content:space-between;
+  padding:calc(env(safe-area-inset-top,0px) + 12px) 16px calc(env(safe-area-inset-bottom,0px) + 16px)}
+.sc-top,.sc-bottom{background:rgba(10,12,11,.72);color:#fff;border-radius:14px;padding:12px 14px}
+.mirino{align-self:center;width:min(80vw,360px);aspect-ratio:1.8;border:3px solid rgba(255,255,255,.9);border-radius:16px;
+  box-shadow:0 0 0 2000px rgba(0,0,0,.18)}
+.sc-bottom{display:flex;gap:10px}
+.sc-bottom button{flex:1;min-height:56px;font-size:17px;border:0}
+.sc-bottom .stop{background:#fff;color:#111}
+.sc-bottom .luce{background:rgba(255,255,255,.18);color:#fff;flex:0 0 auto}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top wrap">
+    <div class="top-row">
+      <span class="brand">Trasferimenti Magazzino</span>
+      <span class="sess" id="docLabel">Nessun documento</span>
+    </div>
+    <div class="dir" id="dirBar" hidden>
+      <span class="w" id="dirDa"></span>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-label="verso"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+      <span class="w" id="dirA"></span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div id="banners"></div>
+
+    <!-- ARTICOLI: lettura codice a barre o ricerca -->
+    <section id="tab-art" class="tabp">
+      <button id="camBtn" class="primary big cam-btn" type="button">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8v8M10 8v8M13 8v8M16 8v8"/></svg>
+        Leggi con la fotocamera</button>
+      <div class="scan">
+        <input id="scanIn" type="search" autocomplete="off" spellcheck="false"
+               placeholder="Cerca per codice o descrizione" enterkeyhint="search" aria-label="Codice a barre, codice articolo o descrizione">
+      </div>
+      <div id="risultati" class="card" hidden><div class="list" id="risList"></div></div>
+      <div id="artBox" class="card g"></div>
+    </section>
+
+    <!-- DOCUMENTO -->
+    <section id="tab-doc" class="tabp" hidden>
+      <div class="card g">
+        <label class="f" for="docSel">Documento</label>
+        <div class="row"><select id="docSel" class="grow" style="width:auto"></select><button type="button" id="docNuovo">Nuovo</button></div>
+        <div id="docTesta" class="g">
+          <div class="mags">
+            <div class="g" style="gap:4px"><label class="f" for="daSel">Da magazzino</label><select id="daSel"></select></div>
+            <button type="button" id="inverti" aria-label="Inverti partenza e arrivo">⇄</button>
+            <div class="g" style="gap:4px"><label class="f" for="aSel">A magazzino</label><select id="aSel"></select></div>
+          </div>
+          <div class="small" id="magInfo"></div>
+          <label class="f" for="note">Note</label>
+          <textarea id="note" maxlength="250" placeholder="Finiscono nelle osservazioni della richiesta in SAP"></textarea>
+        </div>
+      </div>
+      <h2 id="righeTit">Righe</h2>
+      <div class="card"><div id="righe"></div></div>
+      <div class="card g">
+        <p class="small" style="margin:0" id="invioInfo"></p>
+        <button id="sendBtn" class="primary big" type="button" hidden>Invia al server</button>
+        <button id="exportBtn" class="big" type="button">Invia come file</button>
+        <div class="row" id="eliminaBox"><button id="eliminaDoc" type="button">Elimina questo documento</button>
+          <button id="eliminaConf" type="button" hidden style="border-color:var(--bad);color:var(--bad)">Conferma: elimina tutte le righe</button></div>
+      </div>
+    </section>
+
+    <!-- IMPOSTAZIONI -->
+    <section id="tab-imp" class="tabp" hidden>
+      <h2>Operatore</h2>
+      <div class="card g">
+        <label class="f" for="nomeOp">Il tuo nome (compare nel documento)</label>
+        <input id="nomeOp" type="text" placeholder="Es. Mario" autocomplete="name">
+      </div>
+      <h2>Collegamento al server</h2>
+      <div class="card g">
+        <p class="small" style="margin:0">Con il telefono sul Wi-Fi dell'azienda e il programma <b>Trasferimenti SAP</b> aperto sul server, i documenti arrivano direttamente. Indirizzo e codice sono scritti in alto a destra nella finestra del programma.</p>
+        <label class="f" for="srvAddr">Indirizzo del server</label>
+        <input id="srvAddr" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Es. 192.168.1.10:8767">
+        <label class="f" for="srvCod">Codice di accesso</label>
+        <input id="srvCod" type="text" inputmode="numeric" autocomplete="off" placeholder="6 cifre">
+        <button type="button" id="srvProva">Prova collegamento</button>
+        <div id="srvInfo" class="small"></div>
+      </div>
+      <h2>Anagrafica</h2>
+      <div class="card g">
+        <div id="anaInfo" class="small"></div>
+        <button type="button" id="srvAna" class="primary">Scarica anagrafica dal server</button>
+        <p class="small" style="margin:0">Le giacenze sono quelle del momento in cui sul server è stato premuto <b>Crea file anagrafica</b>: rifallo, e riscaricala qui, prima di ogni giro di trasferimenti.</p>
+        <p class="small" style="margin:0">Senza collegamento: fatti mandare il file <b>anagrafica_trasferimenti.json</b> (WhatsApp, email, Drive) e sceglilo qui.</p>
+        <input id="anaFile" type="file" accept="*/*">
+      </div>
+      <h2>Lettura</h2>
+      <div class="card g">
+        <label class="row" style="gap:10px"><input id="optLaser" type="checkbox" style="width:22px;height:22px"> <span>Palmare con lettore laser (non aprire la tastiera)</span></label>
+        <label class="row" style="gap:10px"><input id="optSuono" type="checkbox" checked style="width:22px;height:22px"> <span>Suono e vibrazione a ogni lettura</span></label>
+      </div>
+      <p class="small" id="versione"></p>
+    </section>
+  </main>
+
+  <nav class="tabs" aria-label="Sezioni"><div class="in" role="tablist">
+    <button role="tab" data-tab="art" aria-selected="true">Articoli</button>
+    <button role="tab" data-tab="doc" aria-selected="false">Documento<span class="n" id="nRighe" hidden></span></button>
+    <button role="tab" data-tab="imp" aria-selected="false">Impostazioni</button>
+  </div></nav>
+</div>
+
+<div id="scanner" hidden>
+  <div class="sc-top"><div style="font-size:14px;color:#d4d8d5">Inquadra il codice a barre dell'articolo da trasferire</div></div>
+  <div class="mirino"></div>
+  <div class="sc-bottom">
+    <button class="luce" id="luceBtn" type="button" aria-label="Accendi o spegni la torcia">Torcia</button>
+    <button class="stop" id="stopBtn" type="button">Annulla</button>
+  </div>
+</div>
+<div id="toast" class="toast" hidden></div>
+
+<script>
+"use strict";
+const CAP = window.Capacitor;
+const NATIVO = !!(CAP && CAP.isNativePlatform && CAP.isNativePlatform());
+const P = (CAP && CAP.Plugins) || {};
+const PORTA = 8767;   // programma Trasferimenti SAP (Acquisti SAP 8765, Etichette SAP 8766)
+
+/* Colonne di ogni articolo nel file anagrafica (vedi trasferimenti.py sul server) */
+const A = {DESC:0, UM:1, GIAC:2};
+
+const S = {docs:[], did:null, righe:{}, ana:null, idx:[], sel:null, laser:false, suono:true, nome:"", torcia:false, srv:{addr:"", cod:""}};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = n => (Math.round((n || 0) * 1000) / 1000).toLocaleString("it-IT");
+const num = v => { const n = parseFloat(String(v).replace(",", ".")); return isNaN(n) ? NaN : n; };
+const LS = {
+  get(k, d){ try{ const v = localStorage.getItem("tr:" + k); return v == null ? d : JSON.parse(v); }catch{ return d; } },
+  set(k, v){ try{ localStorage.setItem("tr:" + k, JSON.stringify(v)); return true; }catch{ toast("Memoria del telefono piena: invia ed elimina un documento"); return false; } }
+};
+const IDB = {
+  _p:null,
+  open(){ return this._p || (this._p = new Promise((ok, ko) => { const r = indexedDB.open("trasferimenti-magazzino", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); })); },
+  async get(k){ try{ const db = await this.open(); return await new Promise(ok => { const t = db.transaction("kv").objectStore("kv").get(k);
+    t.onsuccess = () => ok(t.result); t.onerror = () => ok(undefined); }); }catch{ return undefined; } },
+  async set(k, v){ const db = await this.open(); await new Promise((ok, ko) => { const t = db.transaction("kv", "readwrite");
+    t.objectStore("kv").put(v, k); t.oncomplete = ok; t.onerror = () => ko(t.error); }); }
+};
+
+/* ------------------------------------------------------------ segnali */
+let toastT;
+function toast(msg){ const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2600); }
+let audio;
+function beep(ok){
+  if (!S.suono) return;
+  try{ audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = ok ? 1320 : 330; o.type = ok ? "sine" : "square";
+    g.gain.setValueAtTime(.15, audio.currentTime); g.gain.exponentialRampToValueAtTime(.001, audio.currentTime + (ok ? .09 : .25));
+    o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + (ok ? .1 : .26)); }catch{}
+  try{ navigator.vibrate && navigator.vibrate(ok ? 35 : [70, 50, 70]); }catch{}
+}
+
+/* ------------------------------------------------------------ anagrafica */
+function art(codice){ return (S.ana && S.ana.articoli[codice]) || null; }
+function giac(a, mag){ return a && a[A.GIAC] && mag ? (a[A.GIAC][mag] || 0) : 0; }
+function nomeMag(c){ const m = S.ana && S.ana.magazzini && S.ana.magazzini.find(x => x[0] === c); return m && m[1] ? `${c} · ${m[1]}` : (c || "?"); }
+function preparaAna(){
+  S.idx = [];
+  if (!S.ana) return;
+  for (const c in S.ana.articoli) S.idx.push([c, (c + " " + (S.ana.articoli[c][A.DESC] || "")).toLowerCase()]);
+}
+function trova(testo){            // codice a barre o codice articolo esatto
+  const a = S.ana; if (!a || !testo) return null;
+  let b = a.barcode && a.barcode[testo]; if (Array.isArray(b)) b = b[0];
+  if (b && a.articoli[b]) return {codice:b, barcode:testo};
+  const up = testo.toUpperCase(), k = a.articoli[testo] ? testo : (a.articoli[up] ? up : null);
+  return k ? {codice:k, barcode:""} : null;
+}
+function renderAna(){
+  const a = S.ana;
+  $("anaInfo").innerHTML = a
+    ? `<b>${Object.keys(a.articoli).length.toLocaleString("it-IT")}</b> articoli, <b>${(a.magazzini || []).length}</b> magazzini${a.azienda ? " · " + esc(a.azienda) : ""}${a.creato ? " · creata il " + new Date(a.creato).toLocaleString("it-IT", {dateStyle:"short", timeStyle:"short"}) : ""}.`
+    : "Nessuna anagrafica caricata.";
+}
+
+/* ------------------------------------------------------------ documenti (sul telefono) */
+function doc(){ return S.docs.find(x => x.id === S.did) || null; }
+function magCorrenti(){            // magazzini del documento aperto, oppure quelli che avrà il prossimo documento
+  const d = doc(); if (d) return {da:d.da, a:d.a};
+  const mags = (S.ana && S.ana.magazzini) || [];
+  const da = LS.get("da", (S.ana && S.ana.magazzino_predefinito) || (mags[0] && mags[0][0]) || "");
+  return {da, a:LS.get("a", (mags.find(m => m[0] !== da) || [""])[0])};
+}
+function salvaDocs(){ LS.set("docs", S.docs); }
+function salvaRighe(){ if (S.did) LS.set("righe:" + S.did, S.righe); }
+function scegliDoc(id){
+  S.did = id || null; LS.set("doc", S.did);
+  S.righe = S.did ? LS.get("righe:" + S.did, {}) : {};
+  render();
+}
+function creaDoc(silenzioso){
+  const n = S.docs.length + 1, id = "t" + Date.now().toString(36);
+  const {da, a} = magCorrenti();
+  S.docs.unshift({id, nome:`Trasferimento ${new Date().toLocaleDateString("it-IT")}${n > 1 ? " n." + n : ""}`, da, a, note:"", creato:new Date().toISOString()});
+  salvaDocs(); scegliDoc(id);
+  if (!silenzioso) toast("Nuovo documento creato");
+}
+function eliminaDoc(){
+  const id = S.did; if (!id) return;
+  try{ localStorage.removeItem("tr:righe:" + id); }catch{}
+  S.docs = S.docs.filter(x => x.id !== id); salvaDocs();
+  scegliDoc(S.docs[0] && S.docs[0].id); toast("Documento eliminato");
+}
+function chiave(r){ return r.codice ? "c:" + r.codice : "b:" + r.barcode; }
+function mettiRiga(r, qta){
+  if (!doc()) creaDoc(true);
+  const k = chiave(r), a = art(r.codice), x = S.righe[k] || {c:r.codice || "", b:r.barcode || "", d:a ? a[A.DESC] : "", u:a ? a[A.UM] : "", q:0};
+  x.q = qta; if (r.barcode && !x.b) x.b = r.barcode; x.t = new Date().toISOString();
+  if (x.q > 0) S.righe[k] = x; else delete S.righe[k];
+  salvaRighe(); render();
+}
+
+/* ------------------------------------------------------------ fotocamera (ML Kit) */
+let ascoltatore = null;
+async function avviaScansione(){
+  if (!NATIVO || !P.BarcodeScanner){ toast("La fotocamera funziona nell'app installata sul telefono"); return; }
+  try{
+    let perm = await P.BarcodeScanner.checkPermissions();
+    if (perm.camera !== "granted") perm = await P.BarcodeScanner.requestPermissions();
+    if (perm.camera !== "granted"){ toast("Serve il permesso della fotocamera: abilitalo nelle impostazioni del telefono"); return; }
+    document.body.classList.add("barcode-scanner-active"); $("scanner").hidden = false; S.torcia = false; $("luceBtn").textContent = "Torcia";
+    let letto = false;
+    ascoltatore = await P.BarcodeScanner.addListener("barcodesScanned", ev => {
+      const b = ev && ev.barcodes && ev.barcodes[0]; if (!b || !b.rawValue || letto) return;
+      letto = true; fermaScansione().then(() => gestisciCodice(b.rawValue));
+    });
+    await P.BarcodeScanner.startScan({formats:["EAN_13", "EAN_8", "UPC_A", "UPC_E", "CODE_128", "CODE_39", "CODE_93", "ITF", "CODABAR", "QR_CODE", "DATA_MATRIX"]});
+  }catch(e){ await fermaScansione(); toast("Fotocamera non disponibile: " + (e && e.message ? e.message : "errore")); }
+}
+async function fermaScansione(){
+  document.body.classList.remove("barcode-scanner-active"); $("scanner").hidden = true;
+  try{ if (ascoltatore){ await ascoltatore.remove(); ascoltatore = null; } }catch{}
+  try{ await P.BarcodeScanner.stopScan(); }catch{}
+}
+
+/* ------------------------------------------------------------ scelta dell'articolo */
+function seleziona(r){            // r = {codice, barcode}
+  const gia = S.righe[chiave(r)];
+  S.sel = {codice:r.codice || "", barcode:r.barcode || "", q:gia ? gia.q : 1};
+  $("scanIn").value = ""; $("risultati").hidden = true;
+  renderArt(); vai("art", true);
+  setTimeout(() => { const q = $("qIn"); if (q){ q.focus(); q.select(); } }, 60);
+}
+function gestisciCodice(testo){
+  testo = (testo || "").trim(); if (!testo) return;
+  const t = trova(testo);
+  beep(!!t || !S.ana);
+  if (t) return seleziona(t);
+  if (/^[0-9A-Za-z\-._/]{6,}$/.test(testo) && !/\s/.test(testo) && cercaTesto(testo).length === 0) return seleziona({codice:"", barcode:testo});
+  renderRisultati(testo);
+}
+function cercaTesto(testo){
+  const parole = testo.toLowerCase().split(/\s+/).filter(Boolean), out = [];
+  if (!parole.length) return out;
+  for (const [c, t] of S.idx){ if (parole.every(p => t.includes(p))){ out.push(c); if (out.length >= 40) break; } }
+  return out;
+}
+function rigaArt(c){
+  const a = art(c), da = magCorrenti().da, g = giac(a, da);
+  return `<div class="item tap" data-c="${esc(c)}"><div class="c">${esc(c)}</div><div class="d">${esc(a[A.DESC])}</div>
+    <div class="q"><span class="tag ${g > 0 ? "" : "warn"}" title="Giacenza in ${esc(da || "")}">${fmt(g)}</span></div></div>`;
+}
+function renderRisultati(testo){
+  testo = (testo ?? $("scanIn").value).trim();
+  const box = $("risultati");
+  if (testo.length < 2){ box.hidden = true; return; }
+  if (!S.ana){ box.hidden = false; $("risList").innerHTML = `<div class="empty">Per cercare serve l'anagrafica: caricala in Impostazioni. Puoi comunque leggere i codici a barre.</div>`; return; }
+  const trovati = cercaTesto(testo);
+  box.hidden = false;
+  $("risList").innerHTML = trovati.length ? trovati.map(rigaArt).join("") + (trovati.length >= 40 ? `<div class="empty">Altri risultati: scrivi qualche lettera in più.</div>` : "")
+    : `<div class="empty">Nessun articolo trovato per "${esc(testo)}".</div>`;
+}
+function avvisoGiacenza(a, q, da){
+  if (!a || !da) return "";
+  const g = giac(a, da);
+  return q > g ? `Più della giacenza in ${esc(da)} (${fmt(g)}): la richiesta si può inviare lo stesso.` : "";
+}
+function renderArt(){
+  const s = S.sel, box = $("artBox"), {da, a:aMag} = magCorrenti();
+  if (!s){ box.innerHTML = `<div class="empty">Leggi il codice a barre di un articolo oppure cercalo per codice o descrizione.<br>Magazzino di partenza e di arrivo si scelgono nella scheda <b>Documento</b>.</div>`; return; }
+  const a = art(s.codice), gia = S.righe[chiave(s)];
+  const altri = a ? Object.entries(a[A.GIAC] || {}).filter(([m, q]) => m !== da && m !== aMag && q).sort((x, y) => x[0].localeCompare(y[0])) : [];
+  box.innerHTML = `
+    <div><div class="code">${esc(s.codice || s.barcode)}</div>
+      <div>${a ? esc(a[A.DESC]) : `<span style="color:var(--warn)">${S.ana ? "Codice non presente in anagrafica" : "Anagrafica non caricata"}: verrà cercato in SAP dal programma sul server.</span>`}</div></div>
+    ${a ? `<div class="meta"><span class="tag">UM ${esc(a[A.UM] || "-")}</span></div>
+      <div class="giac"><div class="da"><span class="small">Giacenza in partenza (${esc(da || "?")})</span><b>${fmt(giac(a, da))}</b></div>
+        <div><span class="small">In arrivo (${esc(aMag || "?")})</span><b>${fmt(giac(a, aMag))}</b></div></div>
+      ${altri.length ? `<div class="small">Altri magazzini: ${altri.map(([m, q]) => `${esc(m)} <b>${fmt(q)}</b>`).join(" · ")}</div>` : ""}` : ""}
+    <div class="qty">
+      <button type="button" id="qMeno" aria-label="Togli uno">−</button>
+      <input id="qIn" type="number" inputmode="decimal" min="0" step="any" value="${s.q}" aria-label="Quantità da trasferire">
+      <button type="button" id="qPiu" aria-label="Aggiungi uno">+</button>
+    </div>
+    <div class="avviso" id="qAvviso"></div>
+    <div class="small">${gia ? `Già nel documento: <b>${fmt(gia.q)}</b>. La quantità qui sopra la sostituisce.` : `Quantità in unità di magazzino${a && a[A.UM] ? " (" + esc(a[A.UM]) + ")" : ""}.`}</div>
+    <div class="row"><button type="button" id="qAnnulla">Annulla</button><button type="button" id="qOk" class="primary grow">${gia ? "Aggiorna il documento" : "Aggiungi al documento"}</button></div>`;
+  const leggi = () => { const v = num($("qIn").value); return isNaN(v) || v < 0 ? null : v; };
+  const avv = () => { $("qAvviso").textContent = avvisoGiacenza(a, leggi() ?? 0, da).replace(/&amp;/g, "&"); };
+  avv();
+  $("qMeno").onclick = () => { const v = leggi() ?? 0; S.sel.q = Math.max(0, v - 1); $("qIn").value = S.sel.q; avv(); };
+  $("qPiu").onclick = () => { const v = leggi() ?? 0; S.sel.q = v + 1; $("qIn").value = S.sel.q; avv(); };
+  $("qIn").oninput = () => { const v = leggi(); if (v !== null) S.sel.q = v; avv(); };
+  $("qAnnulla").onclick = () => { S.sel = null; renderArt(); focusScan(); };
+  const conferma = () => { const v = leggi(); if (v === null){ toast("Quantità non valida"); return; }
+    const r = S.sel; S.sel = null; mettiRiga({codice:r.codice, barcode:r.barcode}, v);
+    toast(v > 0 ? `${r.codice || r.barcode}: ${fmt(v)} nel documento` : "Riga tolta dal documento"); focusScan(); };
+  $("qOk").onclick = conferma;
+  $("qIn").onkeydown = e => { if (e.key === "Enter"){ e.preventDefault(); conferma(); } };
+}
+
+/* ------------------------------------------------------------ documento */
+function opzioniMag(scelto){
+  const mags = (S.ana && S.ana.magazzini) || [], visti = new Set(mags.map(m => m[0]));
+  const opts = mags.map(([c, n]) => `<option value="${esc(c)}">${esc(c)}${n ? " · " + esc(n) : ""}</option>`);
+  if (scelto && !visti.has(scelto)) opts.push(`<option value="${esc(scelto)}">${esc(scelto)}</option>`);
+  if (!opts.length) opts.push(`<option value="">Carica l'anagrafica</option>`);
+  return opts.join("");
+}
+function sopraGiacenza(){ const d = doc(); if (!d) return 0;
+  return Object.values(S.righe).filter(x => { const a = art(x.c); return a && x.q > giac(a, d.da); }).length; }
+function renderDoc(){
+  const d = doc();
+  $("docLabel").textContent = d ? d.nome : "Nessun documento";
+  $("dirBar").hidden = !d;
+  if (d){ $("dirDa").textContent = d.da || "?"; $("dirA").textContent = d.a || "?"; }
+  $("docSel").innerHTML = S.docs.length ? S.docs.map(x => `<option value="${esc(x.id)}">${esc(x.nome)}</option>`).join("") : `<option value="">Nessun documento</option>`;
+  $("docSel").value = S.did || "";
+  $("docTesta").hidden = !d; $("eliminaBox").hidden = !d;
+  const righe = Object.entries(S.righe), n = righe.length;
+  $("nRighe").hidden = !n; $("nRighe").textContent = n;
+  $("righeTit").textContent = n ? `Righe (${n})` : "Righe";
+  const srv = !!baseServer();
+  $("sendBtn").hidden = !srv; $("sendBtn").disabled = !n || inviando; $("exportBtn").disabled = !n;
+  $("exportBtn").classList.toggle("primary", !srv);
+  if (!inviando) $("sendBtn").textContent = d && d.inviato ? "Invia di nuovo al server" : "Invia al server";
+  $("invioInfo").innerHTML = d && d.inviato
+    ? `<b style="color:var(--ok)">Inviato al server</b> il ${new Date(d.inviato).toLocaleString("it-IT", {dateStyle:"short", timeStyle:"short"})} (${d.inviatoRighe ?? "?"} righe). Se lo modifichi e lo invii di nuovo, sul server sostituisce il precedente.`
+    : srv ? "<b>Invia al server</b> manda il documento al programma Trasferimenti SAP, dove diventa una <b>Richiesta di trasferimento</b>. Serve il Wi-Fi dell'azienda."
+          : "Manda il file a chi lo apre sul server nel programma <b>Trasferimenti SAP</b> (WhatsApp, email o Drive). Per l'invio diretto imposta il server in <b>Impostazioni</b>.";
+  if (!d){ $("righe").innerHTML = `<div class="empty">Aggiungi un articolo: il documento si crea da solo.</div>`; return; }
+  $("daSel").innerHTML = opzioniMag(d.da); $("daSel").value = d.da || "";
+  $("aSel").innerHTML = opzioniMag(d.a); $("aSel").value = d.a || "";
+  const sopra = sopraGiacenza();
+  $("magInfo").innerHTML = d.da && d.da === d.a ? `<span class="avviso">Partenza e arrivo sono lo stesso magazzino: cambiane uno.</span>`
+    : sopra ? `<span class="avviso">${sopra} righe superano la giacenza di ${esc(d.da)}.</span> La richiesta si può inviare lo stesso.` : "";
+  if (document.activeElement !== $("note")) $("note").value = d.note || "";
+  if (!n){ $("righe").innerHTML = `<div class="empty">Nessuna riga: aggiungi articoli dalla scheda Articoli.</div>`; return; }
+  $("righe").innerHTML = `<div class="list">` + righe.sort((x, y) => (x[1].c || x[1].b).localeCompare(y[1].c || y[1].b)).map(([k, x]) => {
+    const titolo = x.c || x.b, a = art(x.c), g = giac(a, d.da), oltre = a && x.q > g;
+    return `<div class="item"><div class="c">${esc(titolo)}${x.u ? ` <span class="tag">${esc(x.u)}</span>` : ""}</div>
+      <div class="d">${esc(x.c ? (x.d || "") : "Non in anagrafica")}${a ? `<br><span class="small" ${oltre ? 'style="color:var(--warn);font-weight:600"' : ""}>Giacenza in ${esc(d.da)}: ${fmt(g)}</span>` : ""}</div>
+      <div class="q"><input type="number" inputmode="decimal" min="0" step="any" value="${x.q}" data-k="${esc(k)}" aria-label="Quantità ${esc(titolo)}"><button type="button" data-del="${esc(k)}" aria-label="Elimina ${esc(titolo)}">✕</button></div></div>`; }).join("") + `</div>`;
+}
+function aggiornaDoc(campi){ const d = doc(); if (!d) return; Object.assign(d, campi); salvaDocs(); }
+
+/* ------------------------------------------------------------ collegamento diretto al server (Wi-Fi aziendale) */
+function baseServer(){
+  let a = (S.srv.addr || "").trim().replace(/\s+/g, ""); if (!a) return "";
+  if (!/^https?:\/\//i.test(a)) a = "http://" + a;
+  a = a.replace(/\/+$/, "");
+  if (!/:\d+$/.test(a.replace(/^https?:\/\//i, ""))) a += ":" + PORTA;
+  return a;
+}
+const NON_RAGGIUNGIBILE = "Server non raggiungibile. Controlla che il telefono sia sul Wi-Fi dell'azienda, che il programma Trasferimenti SAP sia aperto sul server e che l'indirizzo sia giusto.";
+async function chiama(metodo, percorso, corpo){
+  const base = baseServer(); if (!base) throw new Error("Scrivi l'indirizzo del server in Impostazioni.");
+  const url = base + percorso, headers = {"X-Codice":(S.srv.cod || "").trim()};
+  if (corpo) headers["Content-Type"] = "application/json";
+  let stato, dati;
+  if (NATIVO && P.CapacitorHttp){        // richiesta fatta dall'app, non dalla pagina: nessun blocco verso la rete interna
+    let r;
+    try{ r = await P.CapacitorHttp.request({url, method:metodo, headers, data:corpo, connectTimeout:7000, readTimeout:40000}); }
+    catch{ throw new Error(NON_RAGGIUNGIBILE); }
+    stato = r.status; dati = r.data;
+    if (typeof dati === "string"){ try{ dati = JSON.parse(dati); }catch{ dati = null; } }
+  } else {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 40000);
+    let r;
+    try{ r = await fetch(url, {method:metodo, headers, body:corpo ? JSON.stringify(corpo) : undefined, signal:ctl.signal}); }
+    catch{ throw new Error(NON_RAGGIUNGIBILE); } finally{ clearTimeout(t); }
+    stato = r.status; try{ dati = await r.json(); }catch{ dati = null; }
+  }
+  if (stato !== 200) throw new Error((dati && dati.errore) || (stato === 403 ? "Codice di accesso sbagliato." : "Il server ha risposto con un errore (" + stato + ")."));
+  if (!dati) throw new Error("Risposta del server non valida: l'indirizzo è quello del programma Trasferimenti SAP?");
+  return dati;
+}
+function srvMsg(testo, tipo){ const el = $("srvInfo"); el.textContent = testo; el.style.color = tipo === "ok" ? "var(--ok)" : tipo === "bad" ? "var(--bad)" : ""; }
+async function provaServer(){
+  srvMsg("Provo il collegamento…");
+  try{ const r = await chiama("GET", "/ping"); if (r.programma !== "trasferimenti-sap") throw new Error("A questo indirizzo non risponde il programma Trasferimenti SAP: controlla la porta (8767).");
+    srvMsg("Collegamento riuscito: il server risponde.", "ok"); }
+  catch(e){ srvMsg(e.message, "bad"); }
+}
+let scaricando = false;
+async function scaricaAna(){
+  if (scaricando) return; scaricando = true; $("srvAna").disabled = true;
+  const stato = t => { $("anaInfo").textContent = t; };
+  try{
+    stato("Scarico l'anagrafica dal server…");
+    const j = await chiama("GET", "/anagrafica/0"), n = j.parti || 1;
+    if (j.formato !== "anagrafica-trasferimenti-1") throw new Error("Il server non ha un'anagrafica valida.");
+    j.articoli = {}; j.barcode = {};
+    for (let i = 1; i < n; i++){
+      stato(`Scarico l'anagrafica dal server… ${Math.round(i / n * 100)}%`);
+      const p = await chiama("GET", "/anagrafica/" + i);
+      if (p.articoli) Object.assign(j.articoli, p.articoli);
+      if (p.barcode) Object.assign(j.barcode, p.barcode);
+    }
+    delete j.parti;
+    await IDB.set("ana", j); S.ana = j; preparaAna(); renderAna(); render();
+    toast("Anagrafica scaricata dal server");
+  }catch(e){ renderAna(); toast(e.message); }
+  finally{ scaricando = false; $("srvAna").disabled = false; }
+}
+let inviando = false;
+async function inviaServer(){
+  if (inviando) return;
+  const p = preparaInvio(); if (!p) return;
+  inviando = true; $("sendBtn").disabled = true; $("sendBtn").textContent = "Invio in corso…";
+  try{
+    const r = await chiama("POST", "/documento", p.dati);
+    aggiornaDoc({inviato:new Date().toISOString(), inviatoRighe:r.righe});
+    beep(true); toast(`Arrivato al server: ${r.righe} righe`);
+  }catch(e){ beep(false); toast(e.message); }
+  finally{ inviando = false; render(); }
+}
+
+function preparaInvio(){
+  const d = doc(); if (!d) return null;
+  const righe = Object.values(S.righe).filter(x => x.q > 0);
+  if (!righe.length){ toast("Il documento è vuoto"); return null; }
+  if (!d.da || !d.a){ toast("Scegli il magazzino di partenza e quello di arrivo"); vai("doc"); return null; }
+  if (d.da === d.a){ toast("Partenza e arrivo sono lo stesso magazzino"); vai("doc"); return null; }
+  return {d, righe, dati:{formato:"documento-trasferimento-1", id:d.id, nome:d.nome, operatore:S.nome || "", da_magazzino:d.da, a_magazzino:d.a, note:d.note || "",
+    esportato:new Date().toISOString(),
+    righe:righe.map(x => ({codice:x.c || "", barcode:x.b || "", descrizione:x.d || "", um:x.u || "", quantita:x.q}))}};
+}
+async function esporta(){
+  const p = preparaInvio(); if (!p) return;
+  const {d, righe, dati} = p;
+  const testo = JSON.stringify(dati, null, 1);
+  const pulito = t => (t || "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 40);
+  const nome = `trasferimento_${pulito(d.da)}_${pulito(d.a)}_${pulito(S.nome) || "telefono"}_${pulito(d.id)}.json`;
+  if (NATIVO && P.Filesystem && P.Share){
+    try{
+      const w = await P.Filesystem.writeFile({path:nome, data:testo, directory:"CACHE", encoding:"utf8"});
+      await P.Share.share({title:"Richiesta di trasferimento", text:`Trasferimento da ${d.da} a ${d.a} di ${S.nome || "telefono"}: ${righe.length} righe`, files:[w.uri], dialogTitle:"Invia il documento"});
+    }catch(e){ if (!/cancel/i.test(String(e && e.message))) toast("Invio non riuscito: " + (e && e.message ? e.message : "errore")); }
+    return;
+  }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([testo], {type:"application/json"})); a.download = nome; a.click();
+}
+
+/* ------------------------------------------------------------ rendering ed eventi */
+function banners(){
+  const b = [];
+  if (!S.ana) b.push(`<div class="banner warn">Anagrafica non caricata: caricala da <b>Impostazioni</b> per vedere descrizioni, magazzini e giacenze.</div>`);
+  if (!S.nome) b.push(`<div class="banner">Scrivi il tuo nome in <b>Impostazioni</b>: comparirà nel documento.</div>`);
+  $("banners").innerHTML = b.join("");
+}
+function render(){ renderArt(); renderDoc(); banners(); }
+function vai(tab, senzaFuoco){
+  document.querySelectorAll("nav.tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+  document.querySelectorAll(".tabp").forEach(p => p.hidden = p.id !== "tab-" + tab);
+  window.scrollTo(0, 0);
+  if (tab === "art" && !senzaFuoco) focusScan();
+}
+function focusScan(){ if (S.laser && !$("tab-art").hidden) $("scanIn").focus({preventScroll:true}); }
+function applicaLaser(){ $("scanIn").setAttribute("inputmode", S.laser ? "none" : "search"); }
+
+document.querySelectorAll("nav.tabs button").forEach(b => b.onclick = () => vai(b.dataset.tab));
+let cercaT;
+$("scanIn").addEventListener("input", () => { clearTimeout(cercaT); cercaT = setTimeout(() => renderRisultati(), 180); });
+$("scanIn").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === "Tab"){ e.preventDefault(); clearTimeout(cercaT); gestisciCodice(e.target.value); } });
+$("risList").addEventListener("click", e => { const el = e.target.closest("[data-c]"); if (el) seleziona({codice:el.dataset.c, barcode:""}); });
+$("camBtn").onclick = avviaScansione;
+$("stopBtn").onclick = fermaScansione;
+$("luceBtn").onclick = async () => { try{ await P.BarcodeScanner.toggleTorch(); S.torcia = !S.torcia; $("luceBtn").textContent = S.torcia ? "Spegni" : "Torcia"; }catch{ toast("Torcia non disponibile"); } };
+
+$("docSel").onchange = e => scegliDoc(e.target.value);
+$("docNuovo").onclick = () => creaDoc(false);
+$("daSel").onchange = e => { if (!doc()) creaDoc(true); aggiornaDoc({da:e.target.value}); LS.set("da", e.target.value); render(); };
+$("aSel").onchange = e => { if (!doc()) creaDoc(true); aggiornaDoc({a:e.target.value}); LS.set("a", e.target.value); render(); };
+$("inverti").onclick = () => { const d = doc(); if (!d) return; aggiornaDoc({da:d.a, a:d.da}); LS.set("da", d.da); LS.set("a", d.a); render(); toast(`Ora da ${d.da} a ${d.a}`); };
+$("note").oninput = e => aggiornaDoc({note:e.target.value});
+$("righe").addEventListener("change", e => { const k = e.target.dataset.k; if (!k) return;
+  const v = num(e.target.value), r = S.righe[k]; if (!r) return;
+  if (isNaN(v) || v < 0){ e.target.value = r.q; toast("Quantità non valida"); return; }
+  r.q = v; if (v === 0) delete S.righe[k]; salvaRighe(); render(); });
+$("righe").addEventListener("click", e => { const t = e.target.dataset || {};
+  if (t.del){ delete S.righe[t.del]; salvaRighe(); render(); toast("Riga eliminata"); } });
+$("exportBtn").onclick = esporta;
+$("sendBtn").onclick = inviaServer;
+const salvaSrv = () => { S.srv = {addr:$("srvAddr").value.trim(), cod:$("srvCod").value.trim()}; LS.set("srv", S.srv); srvMsg(""); renderDoc(); };
+$("srvAddr").onchange = salvaSrv; $("srvCod").onchange = salvaSrv;
+$("srvProva").onclick = () => { salvaSrv(); provaServer(); };
+$("srvAna").onclick = () => { salvaSrv(); scaricaAna(); };
+$("eliminaDoc").onclick = () => { $("eliminaConf").hidden = false; };
+$("eliminaConf").onclick = () => { $("eliminaConf").hidden = true; eliminaDoc(); };
+
+$("optLaser").onchange = e => { S.laser = e.target.checked; LS.set("laser", S.laser); applicaLaser(); };
+$("optSuono").onchange = e => { S.suono = e.target.checked; LS.set("suono", S.suono); };
+$("nomeOp").onchange = e => { S.nome = e.target.value.trim(); LS.set("nome", S.nome); banners(); };
+$("anaFile").onchange = async e => {
+  const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return;
+  toast("Carico l'anagrafica…");
+  try{
+    const j = JSON.parse(await f.text());
+    if (j.formato === "anagrafica-acquisti-1") throw new Error("Questo è il file di Acquisti Magazzino: qui serve anagrafica_trasferimenti.json.");
+    if (j.formato === "anagrafica-inventario-1") throw new Error("Questo è il file di Conta Magazzino: qui serve anagrafica_trasferimenti.json.");
+    if (j.formato !== "anagrafica-trasferimenti-1" || !j.articoli) throw new Error("Il file non è un'anagrafica creata dal programma Trasferimenti SAP.");
+    await IDB.set("ana", j); S.ana = j; preparaAna(); renderAna(); render();
+    toast("Anagrafica caricata");
+  }catch(err){ toast(err && err.message && !/JSON/.test(err.message) ? err.message : "File non valido: scegli anagrafica_trasferimenti.json"); }
+};
+
+(async function avvio(){
+  S.laser = LS.get("laser", false); S.suono = LS.get("suono", true); S.nome = LS.get("nome", "");
+  S.srv = LS.get("srv", {addr:"", cod:""}); $("srvAddr").value = S.srv.addr || ""; $("srvCod").value = S.srv.cod || "";
+  $("optLaser").checked = S.laser; $("optSuono").checked = S.suono; $("nomeOp").value = S.nome; applicaLaser();
+  $("versione").textContent = NATIVO ? "App Trasferimenti Magazzino" : "Anteprima nel browser (fotocamera disponibile solo nell'app)";
+  S.ana = (await IDB.get("ana")) || null; preparaAna(); renderAna();
+  S.docs = LS.get("docs", []);
+  const salvato = LS.get("doc", null);
+  scegliDoc(S.docs.some(x => x.id === salvato) ? salvato : (S.docs[0] && S.docs[0].id));
+  focusScan();
+})();
+</script>
+</body>
+</html>
