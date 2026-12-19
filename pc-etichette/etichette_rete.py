@@ -17,8 +17,14 @@ Prezzi e descrizioni vengono sempre riletti da SAP al momento della stampa.
 
 import base64
 import io
+import json
+import secrets
+import socket
 import threading
+import urllib.error
+import urllib.request
 from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
 import sap_clabel as s
@@ -27,6 +33,7 @@ MAX_RIGHE = 300            # articoli diversi per stampa
 MAX_ETICHETTE = 2000       # etichette totali per stampa
 MAX_COPIE = 999            # etichette per singolo articolo
 TIPI_DOC = ("entrata", "fattura")
+PORTA_LOCALE = 8768       # solo dentro il server: Servizio Magazzino SAP -> finestra Etichette SAP
 
 
 class ErroreEtichette(Exception):
@@ -350,3 +357,112 @@ class ServizioEtichette:
             except Exception as e:
                 self.conn = None
                 return 500, {"errore": f"Errore sul server: {type(e).__name__}: {e}"}
+
+
+# ----------------------------------------------------------------------------
+# Con il Servizio Magazzino SAP
+# ----------------------------------------------------------------------------
+# La Toshiba arriva al server "reindirizzata" dal Desktop remoto: la vede solo la sessione del Desktop remoto,
+# non il servizio che gira in sottofondo. Quindi il servizio riceve dal telefono e passa le richieste delle
+# etichette alla finestra Etichette SAP aperta nel Desktop remoto, che risponde su 127.0.0.1 (solo dal server).
+
+CHIUSO = ("Per le etichette apri il programma Etichette SAP sul server (dal Desktop remoto): "
+          "la stampante Toshiba si vede solo da li'.")
+
+
+class InoltroEtichette:
+    """Al posto di ServizioEtichette nel servizio: stessi metodi get/post, ma inoltra alla finestra."""
+
+    def __init__(self, codice, porta=PORTA_LOCALE):
+        self.codice, self.porta = codice, porta
+
+    def get(self, percorso, query):
+        if not percorso.startswith("/etichette/"):
+            return None
+        return self._inoltra("GET", percorso + ("?" + query if query else ""), None)
+
+    def post(self, percorso, dati):
+        if not percorso.startswith("/etichette/"):
+            return None
+        return self._inoltra("POST", percorso, dati)
+
+    def _inoltra(self, metodo, percorso, dati):
+        corpo = json.dumps(dati).encode("utf-8") if dati is not None else None
+        req = urllib.request.Request(f"http://127.0.0.1:{self.porta}{percorso}", data=corpo, method=metodo,
+                                     headers={"X-Codice": self.codice, "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=180) as r:
+                return r.status, json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            try:
+                return e.code, json.loads(e.read().decode("utf-8"))
+            except ValueError:
+                return e.code, {"errore": f"Errore dal programma Etichette SAP ({e.code})."}
+        except (urllib.error.URLError, OSError, ValueError):
+            return 503, {"errore": CHIUSO}
+
+
+def avvia_locale(servizio, codice, porta=PORTA_LOCALE):
+    """Nella finestra Etichette SAP, quando a ricevere dai telefoni e' il servizio: risponde alle richieste
+    delle etichette che il servizio le passa. Ascolta solo su 127.0.0.1, quindi da internet non si raggiunge.
+    OSError se la porta e' gia' presa (finestra aperta in un'altra sessione)."""
+
+    class Gestore(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        timeout = 30
+
+        def log_message(self, *a):
+            pass
+
+        def _rispondi(self, stato, risposta):
+            corpo = json.dumps(risposta, ensure_ascii=False).encode("utf-8")
+            self.send_response(stato)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(corpo)))
+            self.end_headers()
+            self.wfile.write(corpo)
+
+        def _ok(self):
+            if secrets.compare_digest((self.headers.get("X-Codice") or "").encode(), codice.encode()):
+                return True
+            self.close_connection = True
+            self._rispondi(403, {"errore": "Codice sbagliato."})
+            return False
+
+        def do_GET(self):
+            if not self._ok():
+                return
+            percorso, _, query = self.path.partition("?")
+            esito = servizio.get(percorso.rstrip("/"), query)
+            self._rispondi(*(esito or (404, {"errore": "Richiesta non riconosciuta."})))
+
+        def do_POST(self):
+            try:
+                lung = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                lung = 0
+            corpo = self.rfile.read(lung) if 0 < lung <= 20_000_000 else b""
+            if not self._ok():
+                return
+            try:
+                dati = json.loads(corpo.decode("utf-8"))
+            except ValueError:
+                return self._rispondi(400, {"errore": "Richiesta non valida."})
+            esito = servizio.post(self.path.split("?")[0].rstrip("/"), dati)
+            self._rispondi(*(esito or (404, {"errore": "Richiesta non riconosciuta."})))
+
+    class Server(ThreadingHTTPServer):
+        allow_reuse_address = False
+
+        def server_bind(self):
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            super().server_bind()
+
+        def handle_error(self, request, client_address):
+            pass
+
+    server = Server(("127.0.0.1", porta), Gestore)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server

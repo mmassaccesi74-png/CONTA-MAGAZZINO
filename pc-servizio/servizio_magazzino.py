@@ -7,7 +7,8 @@ Riceve dai telefoni al posto delle finestre, sempre acceso anche senza nessuno c
 
   porta 8765  app Acquisti Magazzino      (documenti in export/ricevuti)
   porta 8766  app Conta Magazzino         (conteggi in conteggi_ricevuti)
-              app Etichette SAP           (stampa delle etichette sulla Toshiba)
+              app Etichette SAP           (passa le richieste alla finestra Etichette SAP aperta nel Desktop
+                                           remoto, l'unica che vede la Toshiba reindirizzata)
   porta 8767  app Trasferimenti Magazzino (documenti in export/ricevuti_trasferimenti)
 
 e rifa' da solo le anagrafiche per i telefoni agli orari scritti in config.ini:
@@ -118,9 +119,10 @@ def ricevitori(cfg, inventario, etichette_rete, acquisti, trasferimenti):
         cartella = cartella_inventario(cfg)
 
         def avvio_inventario():
-            extra = etichette_rete.ServizioEtichette(cfg, Avviso("Etichette")) if etichette_rete else None
-            return inventario.avvia_ricezione(cartella, inventario.codice_accesso(cartella),
-                                              Avviso("Inventario: conteggio ricevuto"), extra=extra)
+            codice = inventario.codice_accesso(cartella)
+            # le etichette le stampa la finestra Etichette SAP nel Desktop remoto (la Toshiba e' reindirizzata)
+            extra = etichette_rete.InoltroEtichette(codice) if etichette_rete and hasattr(etichette_rete, "InoltroEtichette") else None
+            return inventario.avvia_ricezione(cartella, codice, Avviso("Inventario: conteggio ricevuto"), extra=extra)
         out.append(Ricevitore("Inventario ed Etichette", inventario.PORTA, avvio_inventario))
     if trasferimenti:
         out.append(Ricevitore("Trasferimenti", trasferimenti.PORTA,

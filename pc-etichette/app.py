@@ -452,8 +452,14 @@ class App:
             if inventario.servizio_in_ascolto(codice):
                 # riceve il Servizio Magazzino SAP: qui si guarda solo la cartella dei conteggi ricevuti
                 inventario.osserva_ricevuti(cartella, self.coda_ric.put)
+                # le etichette dal telefono le stampa questa finestra: la Toshiba del Desktop remoto la vede solo lei
+                try:
+                    etichette_rete.avvia_locale(servizio, codice)
+                    stampe = "stampe dal telefono da questa finestra"
+                except OSError:
+                    stampe = "stampe dal telefono da un'altra finestra Etichette SAP gia' aperta"
                 self.info_rete.set(f"Per i telefoni (Conta Magazzino ed Etichette SAP):  indirizzo {inventario.indirizzo_locale()}:{inventario.PORTA}"
-                                   f"   codice {codice}   (riceve il servizio)")
+                                   f"   codice {codice}   (riceve il servizio; {stampe})")
             else:
                 self.info_rete.set(f"Ricezione dai telefoni non attiva: la porta {inventario.PORTA} non si apre ({e}). "
                                    "Forse il programma e' gia' aperto in un'altra finestra.")
