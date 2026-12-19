@@ -442,15 +442,21 @@ class App:
         self.coda_stampe = queue.Queue()    # stampe chieste dall'app Etichette SAP
         self.ricevuti = {}          # id riga dell'elenco -> percorso
         cartella = self._cartella_export()
+        codice = inventario.codice_accesso(cartella)
         try:
-            codice = inventario.codice_accesso(cartella)
             servizio = etichette_rete.ServizioEtichette(self.cfg, self.coda_stampe.put)
             inventario.avvia_ricezione(cartella, codice, self.coda_ric.put, extra=servizio)
             self.info_rete.set(f"Per i telefoni (Conta Magazzino ed Etichette SAP):  indirizzo {inventario.indirizzo_locale()}:{inventario.PORTA}"
                                f"   codice {codice}")
         except OSError as e:
-            self.info_rete.set(f"Ricezione dai telefoni non attiva: la porta {inventario.PORTA} non si apre ({e}). "
-                               "Forse il programma e' gia' aperto in un'altra finestra.")
+            if inventario.servizio_in_ascolto(codice):
+                # riceve il Servizio Magazzino SAP: qui si guarda solo la cartella dei conteggi ricevuti
+                inventario.osserva_ricevuti(cartella, self.coda_ric.put)
+                self.info_rete.set(f"Per i telefoni (Conta Magazzino ed Etichette SAP):  indirizzo {inventario.indirizzo_locale()}:{inventario.PORTA}"
+                                   f"   codice {codice}   (riceve il servizio)")
+            else:
+                self.info_rete.set(f"Ricezione dai telefoni non attiva: la porta {inventario.PORTA} non si apre ({e}). "
+                                   "Forse il programma e' gia' aperto in un'altra finestra.")
         self._aggiorna_ricevuti()
         self.root.after(1000, self._controlla_coda)
 
